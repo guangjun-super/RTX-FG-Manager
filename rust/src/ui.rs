@@ -2910,7 +2910,7 @@ impl Manager {
                             Some(e) if e.limited => "扫描范围有限，无法确认原生支持。请在游戏内核对输入来源。",
                             Some(e) if plugin && e.mfg_plugin_input() == "plugin" => "可尝试 Scene Feed。新建配置会选择 Plugin 输入，已有配置请按 Insert 选择 Plugin (MFGUnlocker) 并重启。",
                             Some(e) if e.has_alternative_upscaler() || e.native_frame_generation() => "发现 FSR 或 XeSS 组件。请在游戏里打开对应超分，插件模式优先使用游戏输入。",
-                            Some(e) if plugin => "发现超分组件。插件模式优先使用游戏超分输入。",
+                            Some(_) if plugin => "发现超分组件。插件模式优先使用游戏超分输入。",
                             Some(e) if e.has_interposer() => "发现 Streamline，未发现 DLSS 帧生成。可按 Backspace 查看 Scene Feed 状态。",
                             Some(_) => "未发现 DLSS 帧生成或 Streamline 入口。独立安装会附带私有 Streamline，可在 64 位 DX11/12 游戏中尝试 Scene Feed。",
                         };
