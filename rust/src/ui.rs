@@ -2523,6 +2523,20 @@ impl Manager {
                     .child(self.t("仅修改当前选中游戏的此方案参数。")),
             );
             for param in context.parameters() {
+                if param.key.starts_with("rtx_scene_") {
+                    let plugin = self.c.proxies() == [rtx_fg_manager::mfg_plugin::ENTRY];
+                    if (param.key == "rtx_scene_opti") != plugin
+                        || self
+                            .c
+                            .catalog
+                            .selected(&context.scheme)
+                            .upstream_version
+                            .as_deref()
+                            != Some("1.8.0")
+                    {
+                        continue;
+                    }
+                }
                 if context.profile == rtx_fg_manager::optiscaler_nr::PROFILE
                     && rtx_fg_manager::optiscaler_nr::field_since(param.key).is_some()
                 {
@@ -2565,6 +2579,8 @@ impl Manager {
                                 && rtx_fg_manager::rtxmfg::is_171_key(param.key))
                             || (*v < semver::Version::new(1, 7, 2)
                                 && param.key == "rtx_xemfg_route")
+                            || (*v < semver::Version::new(1, 8, 0)
+                                && param.key.starts_with("rtx_scene_"))
                     });
                 let disabled = self.c.busy
                     || self.c.read_only
@@ -2875,13 +2891,7 @@ impl Manager {
             .child(checks)
             .when(
                 self.c.parameter_profile() == rtx_fg_manager::rtxmfg::PROFILE
-                    && self
-                        .c
-                        .catalog
-                        .selected(&self.c.cloud_scheme())
-                        .upstream_version
-                        .as_deref()
-                        == Some("1.7.3"),
+                    && matches!(self.c.catalog.selected(&self.c.cloud_scheme()).upstream_version.as_deref(), Some("1.7.3" | "1.8.0")),
                 |mut panel| {
                     let Some(game) = self
                         .c
@@ -2891,6 +2901,21 @@ impl Manager {
                     else {
                         return panel;
                     };
+                    if self.c.catalog.selected(&self.c.cloud_scheme()).upstream_version.as_deref() == Some("1.8.0") {
+                        let plugin = proxies == [rtx_fg_manager::mfg_plugin::ENTRY];
+                        let hint = match self.c.evidence.get(&game.exe).and_then(Option::as_ref) {
+                            None => "正在检查游戏组件。无原生 DLSS 时可尝试 Scene Feed（64 位 DX11/12）。",
+                            Some(e) if e.anti_cheat => "检测到反作弊组件。请勿在受保护的游戏中安装补丁。",
+                            Some(e) if e.frame_generation => "发现 DLSS 帧生成组件。优先在游戏内开启原生帧生成。",
+                            Some(e) if e.limited => "扫描范围有限，无法确认原生支持。请在游戏内核对输入来源。",
+                            Some(e) if plugin && e.mfg_plugin_input() == "plugin" => "可尝试 Scene Feed。新建配置会选择 Plugin 输入，已有配置请按 Insert 选择 Plugin (MFGUnlocker) 并重启。",
+                            Some(e) if e.has_alternative_upscaler() || e.native_frame_generation() => "发现 FSR 或 XeSS 组件。请在游戏里打开对应超分，插件模式优先使用游戏输入。",
+                            Some(e) if plugin => "发现超分组件。插件模式优先使用游戏超分输入。",
+                            Some(e) if e.has_interposer() => "发现 Streamline，未发现 DLSS 帧生成。可按 Backspace 查看 Scene Feed 状态。",
+                            Some(_) => "未发现 DLSS 帧生成或 Streamline 入口。独立安装会附带私有 Streamline，可在 64 位 DX11/12 游戏中尝试 Scene Feed。",
+                        };
+                        panel = panel.child(div().text_xs().child(self.t(hint)));
+                    }
                     if proxies == [rtx_fg_manager::mfg_plugin::ENTRY] {
                         use rtx_fg_manager::mfg_nightly::{EXISTING_ONLY, HOST_ENTRIES};
                         let current = game.mfg_host_entry();
@@ -2901,7 +2926,7 @@ impl Manager {
                         choices.push((EXISTING_ONLY, self.t("只安装插件，沿用已有 OptiScaler")));
                         let hint = match current {
                             EXISTING_ONLY => {
-                                "需要游戏已安装 OptiScaler 10 nightly-20261122 或更新版。"
+                                "需已有 OptiScaler 10 nightly-20261122 或更新版。Plugin 输入另需 MFG 1.8 专用主文件和配套 Streamline。"
                             }
                             "OptiScaler.asi" => "OptiScaler.asi 需要游戏已有 ASI 加载器。",
                             _ => "新安装使用所选名称。已有 OptiScaler 时沿用原文件名。",
@@ -4346,8 +4371,8 @@ impl Manager {
         } else if profile == rtx_fg_manager::rtxmfg::PROFILE {
             sections = vec![
                 (self.t("当前方案"), self.c.cloud_label(self.c.catalog.selected(&self.c.cloud_scheme())).into()),
-                (self.t("使用说明"), self.t("MFG 1.7 支持 NR 与独立 XeSS 多帧生成。运行库可在右侧单独安装；管理器参数需退出游戏后应用。独立 XeMFG 使用时请关闭游戏原生 FSR/XeSS 帧生成。")),
-                (self.t("兼容性"), self.t("普通 MFG 只需一个 DLL；插件需要先安装完整的 OptiScaler 10，管理器会更新配套主文件并安装 MFG 插件。两种模式互斥，功能取决于显卡、驱动和游戏。")),
+                (self.t("使用说明"), self.t("MFG 1.8 可在没有原生 DLSS 的 64 位 DX11/12 游戏尝试 Scene Feed。独立模式按 Backspace 调整质量和倍率，卸载前选 DLAA 恢复分辨率。")),
+                (self.t("兼容性"), self.t("独立 DLL 和 OptiScaler 插件只能选一种。插件模式按 Insert，选择 Plugins → MFG Unlocker。无原生输入时需 1.8 专用主文件。RTX 30 插件模式的 DLSS 多帧生成仍属实验功能。")),
             ];
         } else if profile == rtx_fg_manager::presets::MFG_VULKAN {
             sections.remove(2);

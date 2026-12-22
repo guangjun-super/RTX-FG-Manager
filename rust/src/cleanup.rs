@@ -261,6 +261,13 @@ pub fn private_components(record: &Record) -> &'static [&'static str] {
                 .or(record.payload_version.as_deref()),
         ),
         crate::encore::BACKEND => &crate::encore::INTEL_FILES,
+        crate::rtxmfg::BACKEND if record.config_name() == crate::rtxmfg::SCENE_CONFIG => {
+            if record.selected() == [crate::mfg_plugin::ENTRY] {
+                &[crate::rtxmfg::PLUGIN_INTERPOSER]
+            } else {
+                &crate::rtxmfg::STREAMLINE
+            }
+        }
         _ => &[],
     }
 }
@@ -667,7 +674,7 @@ pub fn blocking_processes(target: &core::DeploymentTarget) -> Result<Vec<win::Bl
     if record.backend == crate::anr::BACKEND {
         add(crate::anr::loader_path(dir))?;
     }
-    add(dir.join(core::config_name(&record.backend)))?;
+    add(dir.join(record.config_name()))?;
     if record.backend == crate::encore::BACKEND {
         let logs = dir.join("rtx-encore-logs");
         match fs::symlink_metadata(&logs) {
@@ -846,7 +853,7 @@ fn clean_outcome(target: &core::DeploymentTarget, pending_only: bool) -> Result<
     let mut kept = BTreeSet::new();
     let mut targets = BTreeMap::new();
     let mut dirs = BTreeSet::new();
-    let config = core::config_name(&record.backend);
+    let config = record.config_name();
     let ini = core::no_links(&dir.join(config))?;
     let mut roots = if [
         crate::optiscaler_nr::BACKEND,
@@ -963,7 +970,11 @@ fn clean_outcome(target: &core::DeploymentTarget, pending_only: bool) -> Result<
             VK_LOGS.to_vec()
         };
         for name in logs.into_iter().chain([config]) {
-            let q = core::no_links(&dir.join(name))?;
+            let q = if config == crate::rtxmfg::SCENE_CONFIG && name != config {
+                core::no_links(&dir.join("MFG-Unlocker").join(name))?
+            } else {
+                core::no_links(&dir.join(name))?
+            };
             if q.exists() {
                 if q.is_file() {
                     targets.insert(q.clone(), core::digest(&q)?);
@@ -999,7 +1010,17 @@ fn clean_outcome(target: &core::DeploymentTarget, pending_only: bool) -> Result<
                     kept.insert(notice);
                 }
             }
+            let scene = config == crate::rtxmfg::SCENE_CONFIG;
+            if scene {
+                dirs.insert(dir.join("MFG-Unlocker"));
+            }
             for path in crate::rtxmfg::log_paths(&p) {
+                let path = if scene {
+                    dir.join("MFG-Unlocker")
+                        .join(path.file_name().context("MFG 日志名无效")?)
+                } else {
+                    path
+                };
                 let path = core::no_links(&path)?;
                 if path.is_file() {
                     targets.insert(path.clone(), core::digest(&path)?);

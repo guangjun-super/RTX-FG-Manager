@@ -802,6 +802,8 @@ impl Evidence {
                         "nvngx_dlssg.dll",
                         "sl.dlss_g.dll",
                         "libxess_fg.dll",
+                        "amd_fidelityfx_framegeneration_dx12.dll",
+                        "amd_fidelityfx_framegeneration_vk.dll",
                         "amd_fidelityfx_dx12.dll",
                         "amd_fidelityfx_vk.dll",
                         "ffx_fsr3_x64.dll",
@@ -812,6 +814,59 @@ impl Evidence {
                 })
             })
     }
+    fn has_integration(&self, name: &str) -> bool {
+        self.frame_integration_paths
+            .iter()
+            .any(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+    }
+
+    pub fn has_interposer(&self) -> bool {
+        self.has_integration("sl.interposer.dll")
+    }
+
+    pub fn has_alternative_upscaler(&self) -> bool {
+        self.frame_integration_paths.iter().any(|p| {
+            p.file_name().is_some_and(|n| {
+                [
+                    "libxess.dll",
+                    "libxess_dx11.dll",
+                    "ffx_fsr3upscaler_x64.dll",
+                    "amd_fidelityfx_upscaler_dx12.dll",
+                    "amd_fidelityfx_upscaler_vk.dll",
+                ]
+                .iter()
+                .any(|name| n.eq_ignore_ascii_case(name))
+            })
+        })
+    }
+
+    pub fn mfg_plugin_input(&self) -> &'static str {
+        if self.frame_generation {
+            "DLSSG"
+        } else if self.has_integration("libxess_fg.dll") {
+            "xefg"
+        } else if self.has_integration("amd_fidelityfx_framegeneration_dx12.dll")
+            || self.has_integration("amd_fidelityfx_framegeneration_vk.dll")
+        {
+            "fsrfg"
+        } else if self.has_integration("ffx_fsr3frameinterpolation_x64.dll") {
+            "fsrfg30"
+        } else if self.neural_input()
+            || self.super_resolution_plugin
+            || self.has_alternative_upscaler()
+        {
+            "upscaler"
+        } else if self.native_frame_generation() || self.limited {
+            "auto"
+        } else {
+            "plugin"
+        }
+    }
+
+    pub fn needs_mfg_streamline(&self) -> bool {
+        !self.limited && !self.frame_generation && !self.has_interposer()
+    }
+
     pub fn neural_input(&self) -> bool {
         self.super_resolution
             || self.component_paths.iter().any(|p| {
@@ -826,6 +881,8 @@ pub(crate) fn patch_runtime_directory(name: &str) -> bool {
         "dlssg_sm86",
         "rtx-encore-runtimes",
         "rtxmfg-xess",
+        "rtxmfg-streamline",
+        "mfg-unlocker",
         "optiscaler",
         ".rtx-fg-nr",
         ".rtx-fg-runtimes",
@@ -835,6 +892,45 @@ pub(crate) fn patch_runtime_directory(name: &str) -> bool {
     ]
     .contains(&name.to_ascii_lowercase().as_str())
 }
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+
+    #[test]
+    fn scene_feed_distinguishes_shared_helpers_from_native_inputs() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let exe = dir.path().join("Example.exe");
+        fs::write(&exe, [])?;
+        for folder in ["RTXMFG-Streamline", "OptiScaler", "MFG-Unlocker"] {
+            fs::create_dir(dir.path().join(folder))?;
+            fs::write(dir.path().join(folder).join("sl.interposer.dll"), [])?;
+        }
+        let plain = inspect_for_installation(&exe);
+        assert!(plain.needs_mfg_streamline());
+        assert_eq!(plain.mfg_plugin_input(), "plugin");
+        let partial = Evidence {
+            limited: true,
+            ..Evidence::default()
+        };
+        assert!(!partial.needs_mfg_streamline());
+        assert_eq!(partial.mfg_plugin_input(), "auto");
+        for name in ["libxess.dll", "amd_fidelityfx_upscaler_dx12.dll"] {
+            let path = dir.path().join(name);
+            fs::write(&path, [])?;
+            let e = inspect_for_installation(&exe);
+            assert!(e.needs_mfg_streamline() && !e.frame_generation);
+            assert_eq!(e.mfg_plugin_input(), "upscaler");
+            fs::remove_file(path)?;
+        }
+        fs::write(dir.path().join("sl.interposer.dll"), [])?;
+        let e = inspect_for_installation(&exe);
+        assert!(!e.needs_mfg_streamline() && !e.frame_generation);
+        fs::write(dir.path().join("sl.dlss_g.dll"), [])?;
+        assert_eq!(inspect_for_installation(&exe).mfg_plugin_input(), "DLSSG");
+        Ok(())
+    }
+}
+
 pub fn inspect(exe: &Path) -> Evidence {
     inspect_with_limits(exe, 1024, 50_000, 1000)
 }
@@ -920,6 +1016,12 @@ fn inspect_with_limits(
                 if [
                     "nvngx_dlssg.dll",
                     "sl.interposer.dll",
+                    "libxess.dll",
+                    "libxess_dx11.dll",
+                    "amd_fidelityfx_upscaler_dx12.dll",
+                    "amd_fidelityfx_upscaler_vk.dll",
+                    "amd_fidelityfx_framegeneration_dx12.dll",
+                    "amd_fidelityfx_framegeneration_vk.dll",
                     "sl.common.dll",
                     "sl.dlss_g.dll",
                     "sl.reflex.dll",

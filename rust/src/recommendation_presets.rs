@@ -856,7 +856,9 @@ pub fn contracts() -> Value {
                 } else if let Some((min, max)) = numeric_range(profile, p.key) {
                     rule = json!({"number":true,"min":min,"max":max});
                 }
-                if p.key == "rtx_xemfg_route" {
+                if p.key.starts_with("rtx_scene_") {
+                    rule["since"] = json!("1.8.0");
+                } else if p.key == "rtx_xemfg_route" {
                     rule["since"] = json!("1.7.2");
                 } else if rtxmfg::is_171_key(p.key) {
                     rule["since"] = json!("1.7.1");

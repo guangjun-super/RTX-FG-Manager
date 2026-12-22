@@ -845,7 +845,9 @@ pub fn inspect_at(
             } else if policy.parameter_profile == crate::encore::PROFILE {
                 crate::encore::CONFIG
             } else if policy.parameter_profile == crate::rtxmfg::PROFILE {
-                crate::rtxmfg::CONFIG
+                record
+                    .as_ref()
+                    .map_or(crate::rtxmfg::CONFIG, |r| r.config_name())
             } else if policy.parameter_profile == crate::transfusion::PROFILE {
                 crate::transfusion::CONFIG
             } else {

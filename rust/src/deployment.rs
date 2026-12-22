@@ -139,6 +139,7 @@ pub fn inspect(game: &Game, catalog: &Catalog) -> Snapshot {
                         "OptiScaler",
                         crate::encore::CONFIG,
                         crate::rtxmfg::CONFIG,
+                        crate::rtxmfg::SCENE_CONFIG,
                         ".rtx-fg-script.json",
                         ".rtx-fg-manager.json",
                     ]

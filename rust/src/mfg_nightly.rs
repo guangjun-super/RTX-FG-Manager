@@ -38,8 +38,26 @@ pub(crate) fn menu_package() -> &'static cloud::Package {
     })
 }
 
+pub(crate) fn scene_host() -> &'static cloud::Package {
+    static HOST: OnceLock<cloud::Package> = OnceLock::new();
+    HOST.get_or_init(|| {
+        serde_json::from_str(include_str!("../assets/mfg-optiscaler-1.8.0.json"))
+            .expect("MFG Scene Feed host manifest")
+    })
+}
+
+pub(crate) fn host_package(version: Option<&str>) -> &'static cloud::Package {
+    if version == Some("1.8.0") {
+        scene_host()
+    } else {
+        menu_package()
+    }
+}
+
 pub(crate) fn matches(scheme: &str, version: Option<&str>, entry: &str) -> bool {
-    scheme == package().scheme_id && entry == crate::mfg_plugin::ENTRY && version == Some("1.7.3")
+    scheme == package().scheme_id
+        && entry == crate::mfg_plugin::ENTRY
+        && matches!(version, Some("1.7.3" | "1.8.0"))
 }
 
 pub(crate) fn take(files: &mut BTreeMap<String, Vec<u8>>) -> Result<BTreeMap<String, Vec<u8>>> {
@@ -134,6 +152,7 @@ pub(crate) fn install_locked(
     target: &core::DeploymentTarget,
     mut files: BTreeMap<String, Vec<u8>>,
     host: &[u8],
+    scene_input: Option<&str>,
 ) -> Result<()> {
     preflight(target)?;
     let dir = &target.directory;
@@ -146,11 +165,16 @@ pub(crate) fn install_locked(
             "FGOutput",
             "DLSSG",
         )?;
-        let evidence = crate::scanner::inspect_for_installation(&target.game_exe);
-        let config = if evidence.frame_integration_paths.iter().any(|path| {
-            path.file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("sl.dlss_g.dll"))
-        }) {
+        let config = if let Some(input) = scene_input {
+            diagnostics::edit_ini(&config, "FrameGen", "FGInput", input)?
+        } else if crate::scanner::inspect_for_installation(&target.game_exe)
+            .frame_integration_paths
+            .iter()
+            .any(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("sl.dlss_g.dll"))
+            })
+        {
             diagnostics::edit_ini(&config, "FrameGen", "FGInput", "DLSSG")?
         } else {
             config
@@ -283,8 +307,8 @@ mod tests {
         let stock = fs::read(std::env::var("RTXFG_TEST_STOCK_OPTI")?)?;
         let nightly = fs::read(std::env::var("RTXFG_TEST_NIGHTLY_ZIP")?)?;
         let menu = cloud::unpack(
-            menu_package(),
-            &fs::read(std::env::var("RTXFG_TEST_MENU_ZIP")?)?,
+            scene_host(),
+            &fs::read(std::env::var("RTXFG_TEST_SCENE_HOST_DLL")?)?,
         )?;
         let shared = fs::read(std::env::var("RTXFG_TEST_STREAMLINE_ZIP")?)?;
         let runtime = crate::runtime_files::bundled_package("encorefg")?;
@@ -324,7 +348,7 @@ mod tests {
             if entry != EXISTING_ONLY {
                 files.extend(menu.clone());
             }
-            let original = files[mfg_host::PAYLOAD].clone();
+            let original = menu[mfg_host::PAYLOAD].clone();
             assert_ne!(core::hash(&original), core::hash(&stock));
             let ini = b"[Plugins]\r\nLoadAsiPlugins=false\r\n[FrameGen]\r\nFGOutput=XeFG\r\n";
             let old_log = dir.join("OptiScaler_1.log");
@@ -354,17 +378,22 @@ mod tests {
                     &[mfg_plugin::ENTRY.into()],
                     None,
                     files.clone(),
-                    Some("1.7.3"),
+                    Some("1.8.0"),
                     Some(&context),
                     None,
-                    Some("1.7.3"),
+                    Some("1.8.0"),
                 )
             };
             deploy()?;
             assert_eq!(
                 dir.join("OptiScaler/streamline/sl.dlss_g.dll").is_file(),
+                !existing && !orphan
+            );
+            assert_eq!(
+                dir.join(rtxmfg::PLUGIN_INTERPOSER).is_file(),
                 entry != EXISTING_ONLY
             );
+            assert!(!dir.join(rtxmfg::STREAMLINE[0]).exists());
             let installed = fs::read(dir.join(CONFIG))?;
             let (config, _) = diagnostics::decode_ini(&installed)?;
             assert_eq!(

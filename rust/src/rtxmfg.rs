@@ -7,6 +7,26 @@ use serde_json::{Value, json};
 pub const PROFILE: &str = "rtxmfg_universal_133";
 pub const BACKEND: &str = "rtx40mfg";
 pub const CONFIG: &str = "RTXMFG-Universal.json";
+pub const SCENE_CONFIG: &str = "MFG-Unlocker/RTXMFG-Universal.json";
+pub const SCENE_UI: &str = "MFG-Unlocker/RTX40MFG-UI.ini";
+pub const PLUGIN_INTERPOSER: &str = "OptiScaler/streamline/sl.interposer.dll";
+pub const STREAMLINE: [&str; 3] = [
+    "RTXMFG-Streamline/sl.interposer.dll",
+    "RTXMFG-Streamline/LICENSE-Streamline.txt",
+    "RTXMFG-Streamline/Streamline-3rd-party-licenses.md",
+];
+
+pub fn config_for(version: Option<&str>) -> &'static str {
+    if version
+        .and_then(|v| semver::Version::parse(v).ok())
+        .is_some_and(|v| v >= semver::Version::new(1, 8, 0))
+    {
+        SCENE_CONFIG
+    } else {
+        CONFIG
+    }
+}
+
 pub const NOTICES: &str = "MFG-Unlocker-NOTICES.txt";
 pub const UI_CONFIG: &str = "RTX40MFG-UI.ini";
 /// Fixed upstream sidecars only; never derive deletion targets from JSON values.
@@ -176,6 +196,30 @@ pub fn parameters() -> Vec<Parameter> {
         default: "auto",
         choices: vec![("auto", "自动"), ("2", "兼容模式")],
     });
+    for (key, ini_key, label) in [
+        ("rtx_scene_dlss", "DlssMode", "Scene Feed · DLSS 质量"),
+        (
+            "rtx_scene_opti",
+            "OptiDlssMode",
+            "Scene Feed · OptiScaler 质量",
+        ),
+    ] {
+        fields.push(Parameter {
+            key,
+            section: "SceneFeed",
+            ini_key,
+            label,
+            default: "quality",
+            choices: vec![
+                ("quality", "质量"),
+                ("balanced", "平衡"),
+                ("performance", "性能"),
+                ("ultra_performance", "超级性能"),
+                ("dlaa", "DLAA"),
+                ("game", "游戏分辨率"),
+            ],
+        });
+    }
     fields
 }
 
@@ -542,7 +586,11 @@ pub fn valid_value(key: &str, value: &str) -> bool {
 pub fn is_sidecar_key(key: &str) -> bool {
     matches!(
         key,
-        "rtx_flip_metering" | "rtx_gpu_override" | "rtx_diagnostic_logging"
+        "rtx_flip_metering"
+            | "rtx_gpu_override"
+            | "rtx_diagnostic_logging"
+            | "rtx_scene_dlss"
+            | "rtx_scene_opti"
     )
 }
 
@@ -572,6 +620,9 @@ pub fn help(key: &str) -> Option<&'static str> {
         "rtx_sr_preset" | "rtx_rr_preset" => {
             Some("需要 MFG 1.6+ 及游戏支持的 DLSS 功能；预设不会安装 SR/RR 运行库。")
         }
+        "rtx_scene_dlss" | "rtx_scene_opti" => Some(
+            "适用于无原生 DLSS 帧生成的 64 位 DX11/12 游戏。卸载前建议先在游戏内选 DLAA 恢复分辨率。",
+        ),
         "rtx_flip_metering" => Some("默认使用驱动调度；遇到兼容问题可恢复旧版。重启游戏生效。"),
         "rtx_gpu_override" => Some(
             "仅向当前游戏报告 RTX 4090 身份，尝试显示帧生成选项；不修改系统显卡名称。默认关闭，重启游戏生效。",
@@ -581,6 +632,10 @@ pub fn help(key: &str) -> Option<&'static str> {
 }
 
 pub fn validate_version(version: Option<&str>, values: &Values) -> Result<()> {
+    ensure!(
+        config_for(version) == SCENE_CONFIG || !values.keys().any(|k| k.starts_with("rtx_scene_")),
+        "Scene Feed 需要 MFG Unlocker 1.8.0 或更新版本"
+    );
     ensure!(
         !values.contains_key("rtx_xemfg_route")
             || version
@@ -632,6 +687,13 @@ pub fn read_ui(bytes: &[u8]) -> Result<Values> {
     let mut values = Values::new();
     for p in parameters().into_iter().filter(|p| is_sidecar_key(p.key)) {
         if let Some(v) = crate::diagnostics::ini_value(&text, p.section, p.ini_key)? {
+            if p.section == "SceneFeed" {
+                let mode = v.to_ascii_lowercase();
+                if valid_value(p.key, &mode) {
+                    values.insert(p.key.into(), mode);
+                }
+                continue;
+            }
             let normalized = match v.to_ascii_lowercase().as_str() {
                 "1" | "true" | "on" => Some("1"),
                 "0" | "false" | "off" => Some("0"),

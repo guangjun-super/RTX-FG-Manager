@@ -54,6 +54,18 @@ fn guide(id: &str, version: &str) -> Option<Guide> {
             note: "表格参考原版 0.4.2。Pipo 作者实测 RTX 3070，RTX 20 待确认。需 DX12 和 R580+ 驱动。",
             source: "https://github.com/pipotoufikxyz-lgtm/dlssg_for_sm86-MFG-version/releases/tag/sm86-10",
         },
+        ("rtx40mfg-1.3.3-hf2", "1.8.0") => Guide {
+            columns: &["显卡", "Scene Feed 超分", "帧生成"],
+            rows: &[
+                (
+                    "RTX 20 / 30 / 40 / 50",
+                    &["DLSS / DLAA", "DLSS MFG / XeMFG"],
+                ),
+                ("AMD / Intel", &["OptiScaler FSR / XeSS", "XeMFG"]),
+            ],
+            note: "无原生 DLSS 的游戏可尝试 Scene Feed。仅支持 64 位 DX11/12，实际效果取决于游戏的深度和运动矢量。",
+            source: "https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.0/docs/scene-feed.md",
+        },
         ("rtx40mfg-1.3.3-hf2", "1.7.3") => Guide {
             columns: &["显卡", "DLSS 多帧生成", "XeMFG", "独立 XeMFG"],
             rows: &[

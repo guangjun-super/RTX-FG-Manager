@@ -358,7 +358,8 @@ fn read_json_preset_values(
         rtx_fg_manager::optiscaler_nr::PROFILE => rtx_fg_manager::optiscaler_nr::CONFIG,
         rtx_fg_manager::anr::PROFILE => rtx_fg_manager::anr::CONFIG,
         rtx_fg_manager::encore::PROFILE => rtx_fg_manager::encore::CONFIG,
-        rtx_fg_manager::rtxmfg::PROFILE => rtx_fg_manager::rtxmfg::CONFIG,
+        rtx_fg_manager::rtxmfg::PROFILE => core::record(&target.directory)?
+            .map_or(rtx_fg_manager::rtxmfg::CONFIG, |r| r.config_name()),
         rtx_fg_manager::upstream040::PROFILE
         | rtx_fg_manager::upstream040::PROFILE_041
         | rtx_fg_manager::upstream040::PROFILE_043 => core::INI,
@@ -413,6 +414,8 @@ fn display_stamp(target: &core::DeploymentTarget) -> Result<Vec<(u64, u64)>> {
             ".rtx-fg-runtimes/xemfg/ownership.json",
             core::INI,
             rtx_fg_manager::rtxmfg::CONFIG,
+            rtx_fg_manager::rtxmfg::SCENE_CONFIG,
+            rtx_fg_manager::rtxmfg::SCENE_UI,
             rtx_fg_manager::transfusion::CONFIG,
             rtx_fg_manager::anr::CONFIG,
             "OptiScaler.ini",

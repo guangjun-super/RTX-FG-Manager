@@ -567,7 +567,10 @@ pub(crate) fn deployment_names_for_version(
                 .all(|n| crate::rtxmfg::ENTRIES.contains(&n.as_str())),
             "MFG Unlocker 不提供所选入口"
         );
-        names.push(crate::rtxmfg::CONFIG.into());
+        if crate::rtxmfg::config_for(version) == crate::rtxmfg::SCENE_CONFIG {
+            ensure!(names.len() == 1, "MFG Unlocker 1.8 只支持一个入口");
+        }
+        names.push(crate::rtxmfg::config_for(version).into());
         return Ok(names);
     }
     ensure!(
@@ -735,6 +738,18 @@ fn default_proxy() -> String {
     "version.dll".into()
 }
 impl Record {
+    pub fn config_name(&self) -> &'static str {
+        if self.backend == crate::rtxmfg::BACKEND {
+            crate::rtxmfg::config_for(
+                self.upstream_version
+                    .as_deref()
+                    .or(self.payload_version.as_deref()),
+            )
+        } else {
+            config_name(&self.backend)
+        }
+    }
+
     pub fn selected(&self) -> Vec<String> {
         if self.proxies.is_empty() {
             vec![self.proxy.clone()]
@@ -812,6 +827,18 @@ impl Record {
             && self.hashes.contains_key(crate::rtxmfg::NOTICES)
         {
             names.push(crate::rtxmfg::NOTICES.into());
+            if self.config_name() == crate::rtxmfg::SCENE_CONFIG
+                && p == [crate::mfg_plugin::ENTRY]
+                && self.hashes.contains_key(crate::rtxmfg::PLUGIN_INTERPOSER)
+            {
+                names.push(crate::rtxmfg::PLUGIN_INTERPOSER.into());
+            }
+            if self.config_name() == crate::rtxmfg::SCENE_CONFIG
+                && p != [crate::mfg_plugin::ENTRY]
+                && self.hashes.contains_key(crate::rtxmfg::STREAMLINE[0])
+            {
+                names.extend(crate::rtxmfg::STREAMLINE.map(str::to_owned));
+            }
         }
         ensure!(
             self.hashes.len() == names.len()
@@ -989,7 +1016,7 @@ pub fn apply_parameters_at(
         status_at(&target).starts_with("已部署"),
         "补丁文件已变化，请刷新后检查"
     );
-    let ini = no_links(&dir.join(config_name(&record.backend)))?;
+    let ini = no_links(&dir.join(record.config_name()))?;
     let before = read_config(&ini)?;
     let after = if record.backend == crate::encore::BACKEND {
         crate::encore::configure_for_version(
@@ -1066,7 +1093,7 @@ pub fn status_at(target: &DeploymentTarget) -> String {
                     return Ok("未完成 / 可清理恢复".into());
                 }
                 if digest(&q)? != *h {
-                    if n == config_name(&r.backend)
+                    if n == r.config_name()
                         || (r.backend == crate::anr::BACKEND && n == "OptiScaler.ini")
                         || (r.backend == crate::optiscaler_nr::BACKEND
                             && crate::optiscaler_nr::owned_sm86_ini(n, &q)?)
@@ -1273,16 +1300,32 @@ fn deploy_prepared_files(
     explicit_overrides: Option<&crate::presets::Values>,
     upstream_version: Option<&str>,
 ) -> Result<DeploymentOutcome> {
-    let config = config_name(backend);
+    let version = upstream_version.or(payload_version);
+    let config = if backend == crate::rtxmfg::BACKEND {
+        crate::rtxmfg::config_for(version)
+    } else {
+        config_name(backend)
+    };
+    let scene = config == crate::rtxmfg::SCENE_CONFIG;
+    if scene {
+        // Prepared JSON uses the stable preset key. Only the physical path changed.
+        let json = data
+            .remove(crate::rtxmfg::CONFIG)
+            .context("缺少 MFG 配置")?;
+        ensure!(
+            data.insert(config.into(), json).is_none(),
+            "重复的 MFG 配置"
+        );
+    }
     let nightly = if backend == crate::rtxmfg::BACKEND
-        && upstream_version.or(payload_version) == Some("1.7.3")
+        && matches!(version, Some("1.7.3" | "1.8.0"))
         && proxies == [crate::mfg_plugin::ENTRY]
     {
         crate::mfg_nightly::take(&mut data)?
     } else {
         BTreeMap::new()
     };
-    let private_sl = if nightly.is_empty() {
+    let mut private_sl = if nightly.is_empty() {
         None
     } else {
         Some(crate::runtime_files::opti_streamline::Component::take_verified(&mut data)?)
@@ -1302,6 +1345,9 @@ fn deploy_prepared_files(
     }
     if backend == crate::rtxmfg::BACKEND && crate::mfg_plugin::supported(upstream_version) {
         expected.push(crate::rtxmfg::NOTICES.into());
+        if scene {
+            expected.extend(crate::rtxmfg::STREAMLINE.map(str::to_owned));
+        }
     }
     if backend == crate::rtxmfg::BACKEND && data.contains_key(crate::mfg_host::PAYLOAD) {
         ensure!(
@@ -1358,6 +1404,59 @@ fn deploy_prepared_files(
         )?;
     }
     let mut existing = record(dir)?;
+    let mut scene_input = None;
+    if scene {
+        ensure!(
+            p.parent() == Some(dir.as_path()),
+            "MFG 1.8 请安装到渲染程序所在目录"
+        );
+        // Reapplying parameters must not change the installed component set.
+        use crate::rtxmfg::{PLUGIN_INTERPOSER, SCENE_CONFIG, STREAMLINE};
+        let installed = existing
+            .as_ref()
+            .filter(|r| r.config_name() == SCENE_CONFIG);
+        if installed.is_none() {
+            // The menu initializes these files after the first launch. They are
+            // outside the payload map and must not adopt another installation.
+            for name in crate::rtxmfg::SIDECARS {
+                ensure!(
+                    !no_links(&dir.join("MFG-Unlocker").join(name))?.try_exists()?,
+                    "已有 MFG-Unlocker/{name}，请先备份已有配置"
+                );
+            }
+        }
+        let evidence = crate::scanner::inspect_for_installation(p);
+        let plugin = proxies == [crate::mfg_plugin::ENTRY];
+        if plugin {
+            scene_input = Some(evidence.mfg_plugin_input());
+            let owned = installed.is_some_and(|r| r.hashes.contains_key(PLUGIN_INTERPOSER));
+            if owned || scene_input == Some("plugin") {
+                // Scene Feed uses the release interposer instead of the six-file
+                // DLSS-G output bundle. Never take ownership of an existing copy.
+                private_sl = None;
+                if owned
+                    || (installed.is_none()
+                        && mfg_host.is_some()
+                        && !no_links(&dir.join(PLUGIN_INTERPOSER))?.try_exists()?)
+                {
+                    let interposer = data
+                        .remove(STREAMLINE[0])
+                        .context("缺少 Scene Feed 运行库")?;
+                    data.insert(PLUGIN_INTERPOSER.into(), interposer);
+                }
+            }
+        }
+        if plugin
+            || !installed.map_or_else(
+                || evidence.needs_mfg_streamline(),
+                |r| r.hashes.contains_key(STREAMLINE[0]),
+            )
+        {
+            for name in STREAMLINE {
+                data.remove(name);
+            }
+        }
+    }
     if backend == crate::optiscaler_nr::BACKEND {
         crate::optiscaler_nr::preflight(
             &target,
@@ -1840,6 +1939,7 @@ fn deploy_prepared_files(
                     &target,
                     nightly,
                     mfg_host.as_deref().context("缺少 OptiScaler 主文件")?,
+                    scene_input,
                 )?;
             } else if let Some(bytes) = &mfg_host {
                 crate::mfg_host::install_locked(&target, bytes)?;

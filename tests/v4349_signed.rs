@@ -224,7 +224,7 @@ fn signed_upgrade_share_and_uninstall() -> Result<()> {
             rtxmfg_upgrade::SCHEME,
             "version.dll",
             Some("1.7.2"),
-            "1.7.3",
+            "1.8.0",
         ),
         (optiscaler_nr::SCHEME, "dxgi.dll", Some("0.9.98"), "0.10.0"),
     ];

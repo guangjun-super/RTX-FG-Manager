@@ -1,5 +1,5 @@
 //! Bounded MFG JSON/UI edits with recoverable, per-game ownership.
-//! The UI INI lives beside the EXE even when the proxy uses a custom directory.
+//! MFG 1.8 keeps both settings files under MFG-Unlocker beside the game EXE.
 use crate::{core, presets::Values, rtxmfg};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -33,7 +33,14 @@ fn path(target: &core::DeploymentTarget, name: &str) -> Result<PathBuf> {
         rtxmfg::UI_CONFIG => target.game_exe.parent().context("游戏目录无效")?,
         _ => anyhow::bail!("MFG 参数恢复记录的文件范围无效"),
     };
-    core::no_links(&directory.join(name))
+    let scene =
+        core::record(&target.directory)?.is_some_and(|r| r.config_name() == rtxmfg::SCENE_CONFIG);
+    let physical = match (scene, name) {
+        (true, rtxmfg::CONFIG) => rtxmfg::SCENE_CONFIG,
+        (true, rtxmfg::UI_CONFIG) => rtxmfg::SCENE_UI,
+        _ => name,
+    };
+    core::no_links(&directory.join(physical))
 }
 fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
     let path = core::no_links(path)?;
@@ -100,8 +107,18 @@ fn ui_edit(
     if !init_locale && !values.keys().any(|k| rtxmfg::is_sidecar_key(k)) {
         return Ok(None);
     }
-    let before = read(&path(target, rtxmfg::UI_CONFIG)?)?;
-    let mut after = rtxmfg::configure_ui(before.as_deref().unwrap_or_default(), values)?;
+    let destination = path(target, rtxmfg::UI_CONFIG)?;
+    let before = read(&destination)?;
+    // Seed a new 1.8 UI from the legacy settings without claiming the old file.
+    let legacy = if init_locale && before.is_none() && destination.ends_with(rtxmfg::SCENE_UI) {
+        read(&target.directory.join(rtxmfg::UI_CONFIG))?
+    } else {
+        None
+    };
+    let mut after = rtxmfg::configure_ui(
+        before.as_deref().or(legacy.as_deref()).unwrap_or_default(),
+        values,
+    )?;
     if init_locale {
         after = with_menu_language(after, &crate::win::region(), target.mfg_menu_language)?;
     }
@@ -119,7 +136,8 @@ pub fn preflight(
     values: &Values,
 ) -> Result<()> {
     rtxmfg::validate_version(version, values)?;
-    ui_edit(target, values, false)?;
+    let initialize = rtxmfg::config_for(version) == rtxmfg::SCENE_CONFIG;
+    ui_edit(target, values, initialize)?;
     Ok(())
 }
 pub fn read_ui_at(target: &core::DeploymentTarget) -> Result<Values> {

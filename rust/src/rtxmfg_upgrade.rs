@@ -131,7 +131,7 @@ fn validate_journal(target: &core::DeploymentTarget, j: &Journal) -> Result<()> 
     );
     for (name, hash) in &j.before {
         ensure!(
-            name == rtxmfg::CONFIG || j.old.hashes.get(name) == Some(hash),
+            name == j.old.config_name() || j.old.hashes.get(name) == Some(hash),
             "原 DLL 与升级归属记录不一致"
         );
     }
@@ -319,26 +319,26 @@ pub fn upgrade_locked(
     for (name, hash) in &old.hashes {
         let bytes = checked_bytes(
             &dir.join(name),
-            if name == rtxmfg::CONFIG {
+            if name == old.config_name() {
                 1024 * 1024
             } else {
                 MAX_FILE
             },
         )?;
         ensure!(
-            name == rtxmfg::CONFIG || core::hash(&bytes) == *hash,
+            name == old.config_name() || core::hash(&bytes) == *hash,
             "旧补丁 DLL 已变化，请先检查再升级"
         );
         originals.insert(name.clone(), bytes);
     }
-    let original_config = originals.get(rtxmfg::CONFIG).context("旧配置文件缺失")?;
+    let original_config = originals.get(old.config_name()).context("旧配置文件缺失")?;
     let updated = if let Some(values) = explicit_overrides.filter(|v| !v.is_empty()) {
         rtxmfg::configure(original_config, values)?
     } else {
         original_config.clone()
     };
     ensure!(updated.len() <= 1024 * 1024, "更新后配置超过大小限制");
-    files.insert(rtxmfg::CONFIG.into(), updated);
+    files.insert(new.config_name().into(), updated);
     ensure!(
         files.iter().all(|(name, bytes)| !bytes.is_empty()
             && bytes.len() as u64
@@ -472,7 +472,11 @@ pub fn upgrade_locked(
             }
             let stage = core::no_links(&work.join(format!("next.{}", name.replace('/', "__"))))?;
             ensure!(matches(&stage, &j.new.hashes[name])?, "升级暂存文件已变化");
-            win::rename_no_replace(&stage, &core::no_links(&dir.join(name))?)?;
+            let dst = core::no_links(&dir.join(name))?;
+            let parent = dst.parent().context("无效的 MFG 路径")?;
+            fs::create_dir_all(parent)?;
+            core::no_links(parent)?;
+            win::rename_no_replace(&stage, &dst)?;
             checkpoint(&format!("publish:{name}"))?;
         }
         core::assert_target_stopped(target)?;
@@ -696,6 +700,66 @@ mod tests {
         let mut out = BTreeMap::new();
         visit(root, root, &mut out)?;
         Ok(out)
+    }
+
+    #[test]
+    fn scene_feed_upgrade_rolls_back_then_migrates_settings() -> Result<()> {
+        let (temp, target) = fixture()?;
+        let dir = temp.path();
+        let install_version = |version: &str, id: u8| {
+            let mut files = BTreeMap::from([
+                ("version.dll".to_string(), pe(true, id)),
+                (rtxmfg::CONFIG.into(), b"{}".to_vec()),
+                (rtxmfg::NOTICES.into(), b"notices".to_vec()),
+            ]);
+            if version == "1.8.0" {
+                for name in rtxmfg::STREAMLINE {
+                    files.insert(name.into(), name.as_bytes().to_vec());
+                }
+            }
+            core::deploy_prepared_context_at_with_overrides(
+                &target,
+                rtxmfg::BACKEND,
+                &["version.dll".into()],
+                None,
+                files,
+                Some(version),
+                Some(&context()),
+                None,
+                Some(version),
+            )
+        };
+        install_version("1.7.3", 2)?;
+        fs::write(
+            dir.join(rtxmfg::UI_CONFIG),
+            b"[Overlay]\nLanguage=en\nCustom=1\n",
+        )?;
+        fault("publish:MFG-Unlocker/RTXMFG-Universal.json", false);
+        let failed = install_version("1.8.0", 3);
+        clear_fault();
+        assert!(failed.is_err());
+        assert_eq!(fs::read(dir.join(rtxmfg::CONFIG))?, ORIGINAL);
+        assert!(!dir.join(rtxmfg::SCENE_CONFIG).exists());
+        assert_eq!(fs::read(dir.join("version.dll"))?, pe(true, 2));
+        install_version("1.8.0", 3)?;
+        assert!(!dir.join(rtxmfg::CONFIG).exists());
+        assert_eq!(fs::read(dir.join(rtxmfg::SCENE_CONFIG))?, ORIGINAL);
+        assert!(fs::read_to_string(dir.join(rtxmfg::SCENE_UI))?.contains("Custom=1"));
+        assert!(rtxmfg::STREAMLINE.iter().all(|n| dir.join(n).is_file()));
+        let values = presets::Values::from([("rtx_scene_dlss".into(), "dlaa".into())]);
+        assert!(rtxmfg::validate_version(Some("1.7.3"), &values).is_err());
+        core::apply_parameters_at(&target, &context(), &values)?;
+        assert_eq!(
+            crate::rtxmfg_settings::read_ui_at(&target)?["rtx_scene_dlss"],
+            "dlaa"
+        );
+        assert_eq!(fs::read(dir.join(rtxmfg::SCENE_CONFIG))?, ORIGINAL);
+        fs::write(dir.join("MFG-Unlocker/user.txt"), b"keep")?;
+        crate::cleanup::clean_outcome_at(&target)?;
+        assert!(!dir.join(rtxmfg::SCENE_CONFIG).exists());
+        assert!(rtxmfg::STREAMLINE.iter().all(|n| !dir.join(n).exists()));
+        assert!(dir.join("MFG-Unlocker/user.txt").is_file());
+        Ok(())
     }
 
     #[test]

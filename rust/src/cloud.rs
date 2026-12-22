@@ -47,7 +47,7 @@ fn valid_upstream_version(value: &str, version: &str) -> bool {
             .get_or_init(|| regex::Regex::new(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?(?:\+[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$").expect("package version pattern"))
             .is_match(value)
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct File {
     /// Shared, verified dependency inside a complete scheme archive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,7 +56,7 @@ pub struct File {
     pub bytes: u64,
     pub sha256: String,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Package {
     pub id: String,
     pub scheme_id: String,
@@ -535,6 +535,7 @@ impl Catalog {
             let intel = encore && crate::encore::supports_120(p.upstream_version.as_deref());
             let mfg_notice = policy.parameter_profile == crate::rtxmfg::PROFILE
                 && crate::mfg_plugin::supported(p.upstream_version.as_deref());
+            let official = p == mfg_release();
             let mfg_host = mfg_notice
                 && p.files.iter().any(|f| f.name == crate::mfg_host::PAYLOAD)
                 && p.upstream_version
@@ -554,7 +555,7 @@ impl Catalog {
                                 + 2
                         } else if intel {
                             7
-                        } else if mfg_host {
+                        } else if mfg_host || official {
                             4
                         } else if encore || mfg_notice {
                             3
@@ -613,6 +614,10 @@ impl Catalog {
             if mfg_notice {
                 expected_entries.insert(crate::rtxmfg::NOTICES);
             }
+            if official {
+                expected_entries = BTreeSet::from([p.proxy.as_str()]);
+                expected_entries.extend(crate::rtxmfg::STREAMLINE);
+            }
             if mfg_host {
                 expected_entries.insert(crate::mfg_host::PAYLOAD);
             }
@@ -626,9 +631,10 @@ impl Catalog {
             );
             for f in &p.files {
                 ensure!(
-                    f.archive_path.as_ref().is_none_or(|path| intel
-                        && crate::encore::INTEL_FILES.contains(&f.name.as_str())
-                        && *path == format!("shared/{}", f.name)),
+                    official
+                        || f.archive_path.as_ref().is_none_or(|path| intel
+                            && crate::encore::INTEL_FILES.contains(&f.name.as_str())
+                            && *path == format!("shared/{}", f.name)),
                     "Invalid shared runtime archive path"
                 );
                 ensure!(
@@ -837,7 +843,10 @@ impl Catalog {
             return 0;
         };
         if (policy.parameter_profile == crate::rtxmfg::PROFILE
-            && self.selected(id).upstream_version.as_deref() == Some("1.7.3"))
+            && matches!(
+                self.selected(id).upstream_version.as_deref(),
+                Some("1.7.3" | "1.8.0")
+            ))
             || (id == crate::upstream040::PIPO_SCHEME
                 && self.selected(id).upstream_version.as_deref()
                     == Some(crate::upstream040::PIPO_045))
@@ -960,9 +969,26 @@ fn package_supports_entry(p: &Package, policy: &Policy, name: &str) -> bool {
     }
     false
 }
+// Keep the signed upstream bundle index intact. The fork ships the original
+// release ZIP as a reviewed baseline, including its exact member mapping.
+fn mfg_release() -> &'static Package {
+    static RELEASE: std::sync::OnceLock<Package> = std::sync::OnceLock::new();
+    RELEASE.get_or_init(|| {
+        serde_json::from_str(include_str!("../assets/mfg-unlocker-1.8.0.json"))
+            .expect("MFG release manifest")
+    })
+}
+
 pub fn bundled() -> Catalog {
     let mut c: Catalog = serde_json::from_str(include_str!("../cloud-catalog.json"))
         .expect("built-in cloud catalog");
+    let release = mfg_release();
+    let slot = c
+        .packages
+        .iter_mut()
+        .find(|p| p.scheme_id == release.scheme_id)
+        .expect("MFG scheme");
+    *slot = release.clone();
     c.enable_legacy_delta_sm89();
     c.validate().expect("valid built-in cloud catalog");
     c
@@ -1004,7 +1030,11 @@ fn retain_newer_baseline(catalog: &mut Catalog, baseline: &Catalog) {
                 baseline,
                 "b2af64e2d6142d0226e77a9317c038bdf89e0b531e7642f58a1e6450dc821c8d",
             );
-        if latest(baseline).is_some_and(|version| version > current) || known_hotfix {
+        // A same-version mirror repack can omit the private Scene Feed files.
+        let pin_scene = scheme == crate::rtxmfg_upgrade::SCHEME
+            && current == semver::Version::new(1, 8, 0)
+            && baseline.selected(scheme) == mfg_release();
+        if latest(baseline).is_some_and(|version| version > current) || known_hotfix || pin_scene {
             // These two schemes were withdrawn before the stock hotfix shipped.
             // A newer index may explicitly offer them again.
             if scheme == crate::upstream040::SCHEME
@@ -1217,11 +1247,33 @@ pub fn refresh_with_options(
     bail!("无法刷新补丁清单，已保留离线目录。{}", errors.join("；"))
 }
 
+fn check_x64_dll(b: &[u8]) -> Result<()> {
+    ensure!(b.len() >= 64 && &b[..2] == b"MZ", "Invalid DLL header");
+    let n = u32::from_le_bytes(b[60..64].try_into()?) as usize;
+    let h = b
+        .get(n..n.saturating_add(24))
+        .context("Invalid PE offset")?;
+    ensure!(
+        &h[..4] == b"PE\0\0"
+            && h[4..6] == [0x64, 0x86]
+            && u16::from_le_bytes([h[22], h[23]]) & 0x2000 != 0,
+        "Not an x64 DLL"
+    );
+    Ok(())
+}
+
 pub fn unpack(p: &Package, bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     ensure!(
         p.bytes <= LIMIT && bytes.len() as u64 == p.bytes && core::hash(bytes) == p.sha256,
         "Cloud archive integrity mismatch"
     );
+    if p == crate::mfg_nightly::scene_host() {
+        check_x64_dll(bytes)?;
+        return Ok(BTreeMap::from([(
+            crate::mfg_host::PAYLOAD.into(),
+            bytes.to_vec(),
+        )]));
+    }
     let mut z = zip::ZipArchive::new(Cursor::new(bytes))?;
     ensure!(
         if p.archive_prefix.is_empty() {
@@ -1279,17 +1331,7 @@ pub fn unpack(p: &Package, bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
             "Cloud entry integrity mismatch"
         );
         if f.name.ends_with(".dll") || f.name.ends_with(".asi") {
-            ensure!(b.len() >= 64 && &b[..2] == b"MZ", "Invalid DLL header");
-            let n = u32::from_le_bytes(b[60..64].try_into()?) as usize;
-            let h = b
-                .get(n..n.saturating_add(24))
-                .context("Invalid PE offset")?;
-            ensure!(
-                &h[..4] == b"PE\0\0"
-                    && h[4..6] == [0x64, 0x86]
-                    && u16::from_le_bytes([h[22], h[23]]) & 0x2000 != 0,
-                "Not an x64 DLL"
-            );
+            check_x64_dll(&b)?;
         } else if p.backends == [crate::optiscaler_nr::BACKEND]
             && crate::optiscaler_nr::components().contains(&f.name.as_str())
             && (f.name.ends_with(".cubin") || f.name.ends_with(".bin"))
@@ -1316,6 +1358,19 @@ pub fn unpack(p: &Package, bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
             }
         }
         out.insert(f.name.clone(), b);
+    }
+    if p == mfg_release() {
+        out.insert(
+            crate::rtxmfg::CONFIG.into(),
+            br#"{"followGame":true,"mode":"follow","multiplier":2,"dlssgDefaults":1,"version":13}"#
+                .to_vec(),
+        );
+        let mut notice = format!("MFG Unlocker 1.8.0\n{}\n", p.urls["github"]).into_bytes();
+        for name in &crate::rtxmfg::STREAMLINE[1..] {
+            notice.extend_from_slice(b"\n");
+            notice.extend_from_slice(&out[*name]);
+        }
+        out.insert(crate::rtxmfg::NOTICES.into(), notice);
     }
     Ok(out)
 }
@@ -1374,7 +1429,11 @@ fn base_archive(
         sources: order
             .into_iter()
             .filter(|name| {
-                p.urls.contains_key(*name) || (*name != "gitee" && c.sources.contains_key(*name))
+                p.urls.contains_key(*name)
+                    || (p != mfg_release()
+                        && p != crate::mfg_nightly::scene_host()
+                        && *name != "gitee"
+                        && c.sources.contains_key(*name))
             })
             .map(|name| {
                 let url = p
@@ -1506,7 +1565,9 @@ pub fn download_files_for_host(
             && crate::mfg_nightly::matches(scheme, p.upstream_version.as_deref(), &proxy)
         {
             files.push(crate::mfg_nightly::package().download_file());
-            files.push(crate::mfg_nightly::menu_package().download_file());
+            files.push(
+                crate::mfg_nightly::host_package(p.upstream_version.as_deref()).download_file(),
+            );
             files.push(crate::runtime_files::opti_streamline::download_file()?);
         }
     }
@@ -1670,17 +1731,19 @@ pub fn prepare_for_host(
             }
             let mut menu = base_archive(
                 c,
-                crate::mfg_nightly::menu_package(),
+                crate::mfg_nightly::host_package(p.upstream_version.as_deref()),
                 cancel,
                 &mut package_progress,
             )?;
             let host = menu
                 .remove(crate::mfg_host::PAYLOAD)
-                .context("缺少双语 OptiScaler 主文件")?;
-            ensure!(
-                out.insert(crate::mfg_host::PAYLOAD.into(), host).is_some(),
-                "缺少原配套 OptiScaler 主文件"
-            );
+                .context("缺少配套 OptiScaler 主文件")?;
+            let original = out.insert(crate::mfg_host::PAYLOAD.into(), host);
+            if p == mfg_release() {
+                ensure!(original.is_none(), "重复的 OptiScaler 主文件");
+            } else {
+                ensure!(original.is_some(), "缺少原配套 OptiScaler 主文件");
+            }
         }
     }
     for p in c
@@ -1726,6 +1789,9 @@ fn remember_images(files: &BTreeMap<String, Vec<u8>>, mfg_plugin: bool) -> Resul
         BTreeSet::new()
     };
     for (n, b) in files {
+        if crate::rtxmfg::STREAMLINE.contains(&n.as_str()) {
+            continue;
+        }
         if mfg_plugin
             && (n.starts_with("OptiScaler/streamline/")
                 || crate::mfg_nightly::package()
@@ -1761,6 +1827,49 @@ pub fn known_image(image: &str) -> bool {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn scene_feed_baseline_and_plugin_downloads() -> Result<()> {
+        let release = mfg_release();
+        let mut catalog: Catalog = serde_json::from_str(include_str!("../cloud-catalog.json"))?;
+        catalog.retain_bundled_versions();
+        catalog.validate()?;
+        let scheme = &release.scheme_id;
+        assert_eq!(catalog.selected(scheme), release);
+        assert_eq!(catalog.selection_limit(scheme), 1);
+        assert_eq!(
+            catalog.selected("mfg-unlocker-1.6.1-compat").version,
+            "1.6.1"
+        );
+        let plugin = [crate::mfg_plugin::ENTRY.to_owned()];
+        let files = download_files(&catalog, scheme, 1, &plugin)?;
+        assert!(
+            files
+                .iter()
+                .any(|f| f.id == crate::mfg_nightly::scene_host().download_file().id)
+        );
+        assert!(
+            !files
+                .iter()
+                .any(|f| f.id == crate::mfg_nightly::menu_package().download_file().id)
+        );
+        assert_eq!(
+            download_files_for_host(&catalog, scheme, 1, &plugin, false)?.len(),
+            1
+        );
+        assert_eq!(
+            download_files(&catalog, scheme, 1, &["version.dll".into()])?.len(),
+            1
+        );
+        let p = catalog
+            .packages
+            .iter_mut()
+            .find(|p| p.scheme_id == *scheme)
+            .unwrap();
+        p.files[1].archive_path = Some("../untrusted.dll".into());
+        assert!(catalog.validate().is_err());
+        Ok(())
+    }
+
     #[test]
     fn pipo_dx12_exposes_all_six_actual_loader_choices() {
         let catalog = bundled();

@@ -106,7 +106,7 @@ AppImage 支持独立自动更新。Windows 专属的 GPU 调度、驱动修改�
 | **Dlssg_for_sm86 · 0.4.3-bugfix2** | 完整组件包，含 XeSS 2X–4X；新安装默认 `Optimized=1`、预设 A、SR 关闭。 | 管理器 / INI |
 | **Dlssg_for_sm86 · 0.4.2（原版备用）** | 4.3.49 联网后可选。在 0.4.2 和 0.4.3 之间切换时，先退出游戏并卸载已装的补丁，再安装所选版本。 | 管理器 / INI |
 | **Dlssg_for_sm86-MFG-version · 0.4.5 · DX12** | 默认预设 C、内核模式 2、4X。六个入口只选一个，默认 `version.dll`。旧版多入口升级时优先保留原来选过的 `version.dll`，否则保留首个已选入口。 | 管理器 / INI |
-| **MFG-Unlocker · 1.7.3** | 普通安装选一个 DLL。选插件模式时，管理器会在干净的游戏目录中补齐配套的 OptiScaler nightly。已有兼容版本时，卸载会还原原文件。 | 独立模式 **Backspace**，插件模式用 OptiScaler 菜单 |
+| **MFG-Unlocker · 1.8.0** | 普通安装选一个 DLL。选插件模式时，管理器会在干净的游戏目录中补齐配套的 OptiScaler nightly。已有兼容版本时，卸载会还原原文件。 | 独立模式 **Backspace**，插件模式用 OptiScaler 菜单 |
 | **MFG-Unlocker · 1.6.1** | 兼容备用版本；XeMFG 仅用于已有 OptiScaler 的插件模式。 | 独立模式 **Backspace**；插件模式用 OptiScaler 菜单 |
 | **RTX Encore · 2.7.0** | 提供 SR/RR/FG、DLSSNR、Smooth Motion、XeSS/XeFG。无原生 DLSS 的游戏也可选 MWSR 空间超分。 | 默认 **Insert** |
 | **ANR FG · V.B20** | 包含 OptiScaler 和 23 个模型程序，支持 scRGB HDR 和 Blackwell 显卡。选一个入口，默认最高 6X。 | **Insert（Ins）** 或管理器预设 |
@@ -119,7 +119,7 @@ AppImage 支持独立自动更新。Windows 专属的 GPU 调度、驱动修改�
 | 方案 | RTX 20 · Turing | RTX 30 · Ampere | RTX 40 · Ada | RTX 50 · Blackwell |
 | :--- | :--- | :--- | :--- | :--- |
 | Dlssg_for_sm86 · 0.4.3-bugfix2 | 支持 | 支持 | 支持 | 支持 |
-| MFG-Unlocker · 1.7.3 / 1.6.1 | 支持 | 支持 | 支持 | 支持 |
+| MFG-Unlocker · 1.8.0 / 1.6.1 | 支持 | 支持 | 支持 | 支持 |
 | RTX Encore · 2.7.0 | 支持 | 支持 | 支持 | 支持 |
 | ANR FG · V.B20 | 支持 | 支持 | 支持 | 支持 |
 | OptiScaler-NR-PreSR-MFG · 0.10.16 | 支持 | 支持 | 支持 | 支持 |
@@ -128,7 +128,11 @@ Pipo 0.4.5 基于原版 0.4.3-bugfix2。作者在 RTX 3070 上测试，其他显
 
 依据：[Dlssg_for_sm86](https://github.com/sdli1995/dlssg_for_sm86)、[Pipo 分支](https://github.com/pipotoufikxyz-lgtm/dlssg_for_sm86-MFG-version)、[MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker)、[Encore 兼容性](https://github.com/SilyNoMeta/rtx-encore/blob/main/docs/COMPATIBILITY.md)。“不支持”表示未纳入当前分发方案的明确支持范围；实验性功能、驱动和运行库条件仍适用，不保证所有游戏兼容。三角洲方案为本项目自定义适配。
 
-MFG 的 DLSS 模式需要游戏原生支持 Streamline DLSS 帧生成。Preset C 需要 310.9.16，RTX 20 需要对应的 310.9 运行库。1.7.3 在符合条件的 DX12 游戏中可通过游戏的 DLSS 帧生成开关使用 XeMFG 固定倍率。独立 XeMFG 路径支持符合 Intel 运行库和驱动要求的 NVIDIA、AMD 和 Intel 显卡。[上游 XeMFG 说明](https://github.com/dashdogy/MFG-Unlocker/blob/v1.7.3/docs/xemfg.md)
+本分支内置 [MFG Unlocker 1.8.0](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.8.0) 的下载清单。上游管理器的旧版安装包仍使用原来的清单。升级时请保留原 DLL 入口。管理器会将旧 JSON 迁入游戏 EXE 旁的 `MFG-Unlocker/`，沿用菜单设置，保留原来的菜单 INI。
+
+- **独立模式**。在 RTX 20–50 系列上，没有 DLSS 帧生成的 64 位 DX11/12 游戏可尝试 [Scene Feed](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.0/docs/scene-feed.md)。未发现 DLSS-G 和 Streamline 入口时，管理器会放置私有 `RTXMFG-Streamline/`。按 **Backspace** 查看深度和运动矢量，选择 DLSS 质量或 DLAA。首次下载驱动组件后可能需要重启游戏。卸载前选 DLAA 恢复分辨率。
+- **插件模式**。选择 `MFGUnlocker.asi`。默认使用 [1.8.0 专用 OptiScaler](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.0/docs/optiscaler.md)，旧版汉化菜单和部分动态倍率功能不随新版主文件提供。新建配置优先使用游戏自身输入，未发现输入时选 Plugin。已有配置保留原值，需要时按 **Insert** 选择 **FG Input → Plugin (MFGUnlocker)** 并重启。沿用已有主文件时请确认它支持 Plugin 且已有配套 Streamline。RTX 30 的插件 DLSS MFG 属于实验功能，可尝试 XeFG。
+- 扫描结果只代表文件线索。FSR 3.1 / XeSS 游戏请先开启游戏内超分。无原生 DLSS 的 Vulkan、DX9 和 32 位游戏不适用 Scene Feed。请勿用于带反作弊保护的游戏。
 
 Dlssg_for_sm86 原版 0.4.3 用于 DX12，内置的 XeSS 引擎需要支持 CUDA 的 NVIDIA 显卡。 三角洲专用 DX12/Vulkan 方案（0.3.5 和 0.4.3）已暂时从管理器下架。
 
@@ -156,7 +160,7 @@ RTX Encore 需要 GeForce RTX 显卡。使用专业卡或其他 CMP 型号时，
 - 部分方案支持多选 DLL，ANR 每次只能选一个入口。多个入口可能重复加载并产生冲突；开放选择不代表已验证所有组合。ASI / 插件模式仍与独立 DLL 模式互斥。
 - Encore 的 `version.dll`、`winmm.dll`、`dxgi.dll`、`dinput8.dll` 与 `rtx-encore.asi` 使用上游对应文件，其他受支持名称使用主 DLL。原字节重命名保留原签名，不会替单独编译的代理签名，也不会增加图形 API 支持。
 - 使用 Bink 入口时，原文件应保留在补丁旁并命名为 `binkw64Hooked.dll` 或 `bink2w64Hooked.dll`。管理器不会自动改名或删除游戏原件。
-- MFG 1.7.3 有两种装法。独立使用时选一个 DLL。搭配 OptiScaler 时选 `MFGUnlocker.asi`，它会装进 `OptiScaler/plugins`。从管理器 4.3.52 起，新装 OptiScaler 可以选择入口，默认 `dxgi.dll`，Vulkan 游戏通常选 `winmm.dll`。已有 OptiScaler 10 nightly-20261122 或更新版，可选「只安装插件」保留原主文件。MFG 菜单首次按系统地区使用简体中文或英语，也可手动选择。[上游搭配说明](https://github.com/dashdogy/MFG-Unlocker/blob/main/docs/optiscaler.md)
+- MFG 1.8.0 有两种装法。独立使用时选一个 DLL。搭配 OptiScaler 时选 `MFGUnlocker.asi`，它会装进 `OptiScaler/plugins`。从管理器 4.3.52 起，新装 OptiScaler 可以选择入口，默认 `dxgi.dll`，Vulkan 游戏通常选 `winmm.dll`。已有 OptiScaler 10 nightly-20261122 或更新版，可选「只安装插件」保留原主文件。MFG 菜单首次按系统地区使用简体中文或英语，也可手动选择。[上游搭配说明](https://github.com/dashdogy/MFG-Unlocker/blob/main/docs/optiscaler.md)
 - 在 [OptiScaler 0.10.16](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/releases/tag/v0.10.16) 中按 **Insert** 打开简中菜单，可保存神经渲染预设，在 DX12 游戏中还可校准参数。个人预设保存在 `nr-presets` 目录，分享时不会上传，卸载时会保留。
 - 复用首轮计算要求 DX12 渲染路径和兼容的神经渲染运行库。各轮分辨率设为自动，关闭该轮的“重复上次变化”，再选择复用方式。
 - Windows 下使用 RTX 20 / 30 系列时，可在安装时勾选 **DLSS 超分辨率与光线重建加速**。只用帧生成可跳过。光线重建加速需要 580 或更高版本驱动。安装后按 **Insert** 选择模式，保存设置并重启游戏。

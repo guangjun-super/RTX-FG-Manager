@@ -2105,6 +2105,46 @@
           "auto": "自动",
           "2": "兼容模式"
         }
+      },
+      "rtx_scene_dlss": {
+        "values": [
+          "quality",
+          "balanced",
+          "performance",
+          "ultra_performance",
+          "dlaa",
+          "game"
+        ],
+        "since": "1.8.0",
+        "label": "Scene Feed · DLSS 质量",
+        "labels": {
+          "quality": "质量",
+          "balanced": "平衡",
+          "performance": "性能",
+          "ultra_performance": "超级性能",
+          "dlaa": "DLAA",
+          "game": "游戏分辨率"
+        }
+      },
+      "rtx_scene_opti": {
+        "values": [
+          "quality",
+          "balanced",
+          "performance",
+          "ultra_performance",
+          "dlaa",
+          "game"
+        ],
+        "since": "1.8.0",
+        "label": "Scene Feed · OptiScaler 质量",
+        "labels": {
+          "quality": "质量",
+          "balanced": "平衡",
+          "performance": "性能",
+          "ultra_performance": "超级性能",
+          "dlaa": "DLAA",
+          "game": "游戏分辨率"
+        }
       }
     }
   },
@@ -2549,6 +2589,46 @@
         "labels": {
           "auto": "自动",
           "2": "兼容模式"
+        }
+      },
+      "rtx_scene_dlss": {
+        "values": [
+          "quality",
+          "balanced",
+          "performance",
+          "ultra_performance",
+          "dlaa",
+          "game"
+        ],
+        "since": "1.8.0",
+        "label": "Scene Feed · DLSS 质量",
+        "labels": {
+          "quality": "质量",
+          "balanced": "平衡",
+          "performance": "性能",
+          "ultra_performance": "超级性能",
+          "dlaa": "DLAA",
+          "game": "游戏分辨率"
+        }
+      },
+      "rtx_scene_opti": {
+        "values": [
+          "quality",
+          "balanced",
+          "performance",
+          "ultra_performance",
+          "dlaa",
+          "game"
+        ],
+        "since": "1.8.0",
+        "label": "Scene Feed · OptiScaler 质量",
+        "labels": {
+          "quality": "质量",
+          "balanced": "平衡",
+          "performance": "性能",
+          "ultra_performance": "超级性能",
+          "dlaa": "DLAA",
+          "game": "游戏分辨率"
         }
       }
     }
