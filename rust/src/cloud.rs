@@ -2002,10 +2002,13 @@ mod tests {
         let pre_miles = parse()?.expand_for_manager_version(&index, "4.3.39")?;
         let hf1 = parse()?.expand_for_manager_version(&index, "4.3.40")?;
         assert_eq!(hf1.selected(crate::rtxmfg_upgrade::SCHEME).version, "1.7.1");
-        assert_eq!(
-            current.selected(crate::rtxmfg_upgrade::SCHEME).version,
-            "1.7.3"
-        );
+        // The published 4.3.59 index still serves 1.7.3. This fork applies
+        // its reviewed 1.8.0 baseline both after refresh and when offline.
+        let mfg = crate::rtxmfg_upgrade::SCHEME;
+        assert_eq!(selected.selected(mfg).version, "1.7.3");
+        for catalog in [&current, &offline_catalog()] {
+            assert_eq!(catalog.selected(mfg).version, "1.8.0");
+        }
         for catalog in [
             &old,
             &last,
